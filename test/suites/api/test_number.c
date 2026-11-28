@@ -84,14 +84,22 @@ static int set_multibyte_point_locale(void) {
 
     if (!setlocale(LC_NUMERIC, "ps_AF.UTF-8") && !setlocale(LC_NUMERIC, "ps_AF.utf8"))
         return 0;
-    /* sprintf: the API tests also build with MSVC before 2015, which has no snprintf. */
-    return sprintf(buf, "%#.0f", 1.0) > 2;
+    /* sprintf: the API tests also build with MSVC before 2015, which has no snprintf.
+       strlen, not the return value: GCC at -O2 computes that as 2 in any locale. */
+    sprintf(buf, "%#.0f", 1.0);
+    return strlen(buf) > 2;
 }
 
 static void test_multibyte_decimal_point(void) {
     static const char *const reals[] = {
-        "1.5", "-2.25e3", "0.125", "1e-7", "12345678901234.5",
+        "1.5",
+        "-2.25e3",
+        "0.125",
+        "1e-7",
+        "12345678901234.5",
         "0.1234567890123456789012345678901234567890123",
+        /* No output of "%.17g" is longer than this */
+        "-2.2250738585072014e-308",
     };
     double expected[sizeof(reals) / sizeof(reals[0])];
     char saved[64], *current;
@@ -126,7 +134,9 @@ static void test_multibyte_decimal_point(void) {
         /* The dump must be plain JSON: '.' and no byte of the locale's point.
            Reloading it in the C locale must give the same value back. */
         dumped = json_dumps(array, JSON_COMPACT);
-        if (!dumped || strpbrk(dumped, "\xd9\xab"))
+        if (!dumped)
+            fail("a real did not dump under a multibyte decimal point");
+        if (strpbrk(dumped, "\xd9\xab"))
             fail("a real dumped with the locale's decimal point");
         setlocale(LC_NUMERIC, "C");
         reloaded = json_loads(dumped, 0, &error);
